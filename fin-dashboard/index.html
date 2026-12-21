@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Financial Sector Detections Dashboard | Imad Mourafik</title>
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--line:#30363d;--text:#e6edf3;--muted:#8b949e;--accent:#58a6ff;--red:#f85149;--orange:#d29922;--yellow:#e3b341;--green:#3fb950}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
+header{padding:20px 24px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+h1{font-size:18px;margin:0}
+h1 small{display:block;color:var(--muted);font-weight:400;font-size:13px}
+.actions{display:flex;gap:8px;flex-wrap:wrap}
+button,label.btn{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 12px;font:inherit;cursor:pointer}
+button:hover,label.btn:hover{border-color:var(--accent)}
+main{padding:20px 24px;max-width:1200px;margin:0 auto}
+.notice{border:1px dashed var(--line);border-radius:8px;padding:28px;text-align:center;color:var(--muted)}
+.banner{background:#1f2a37;border:1px solid #2f4a6b;border-radius:6px;padding:8px 12px;margin-bottom:16px;color:#c9d7e8;font-size:13px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px}
+.kpi b{display:block;font-size:24px}
+.kpi span{color:var(--muted);font-size:12px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px;min-width:0}
+.card h2{font-size:14px;margin:0 0 10px}
+.grp{font-size:12px;color:var(--muted);margin:10px 0 2px;text-transform:uppercase;letter-spacing:.05em}
+.bar{display:grid;grid-template-columns:minmax(0,300px) 1fr 30px;gap:8px;align-items:center;margin:5px 0;font-size:13px}
+.bar .track{background:#21262d;border-radius:4px;height:10px}
+.bar .fill{height:10px;border-radius:4px;background:var(--red)}
+.bar .name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar .name em{color:var(--muted);font-style:normal;font-size:11px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:500}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+tr.ev{cursor:pointer}
+tr.ev:hover{background:#1c2128}
+.tag{display:inline-block;border-radius:10px;padding:0 8px;margin:1px 2px 1px 0;font-size:11px;border:1px solid var(--line);color:var(--muted)}
+.t-High{color:var(--red);border-color:var(--red)}
+.t-Medium{color:var(--orange);border-color:var(--orange)}
+.t-ok{color:var(--green);border-color:var(--green)}
+.t-open{color:var(--yellow);border-color:var(--yellow)}
+.clock{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
+.dl{border:1px solid var(--line);border-radius:6px;padding:8px 10px;background:#0f141a}
+.dl b{display:block;font-size:16px}
+.dl span{font-size:12px;color:var(--muted)}
+.dl.done{border-color:var(--green)}
+.dl.due{border-color:var(--orange)}
+.dl.late{border-color:var(--red)}
+.inc{border-top:1px solid var(--line);padding-top:10px;margin-top:10px}
+.inc:first-child{border-top:0;margin-top:0;padding-top:0}
+.detail td{background:#0f141a;white-space:pre-wrap;word-break:break-word;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
+.filters{display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap}
+select,input[type=search]{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:5px 8px;font:inherit}
+.muted{color:var(--muted)}
+.note{font-size:12px;color:var(--muted);margin-top:8px}
+footer{color:var(--muted);font-size:12px;padding:16px 24px;text-align:center}
+a{color:var(--accent)}
+@media(max-width:800px){.grid{grid-template-columns:1fr}.bar{grid-template-columns:minmax(0,1fr) 80px 24px}.clock{grid-template-columns:1fr}table{display:block;overflow-x:auto}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Financial Sector Detections Dashboard<small>FIN-01 to FIN-09: fraud, account takeover, Swift zone and audit-trail alerts, with the compliance evidence they provide</small></h1>
+  <div class="actions">
+    <label class="btn">Open alerts file<input id="file" type="file" accept=".json,.jsonl,.txt" hidden></label>
+    <button id="demo">Load demo data</button>
+  </div>
+</header>
+<main>
+  <div id="empty" class="notice">Open a JSON-lines file of alerts (<code>timestamp</code>, <code>rule</code> such as FIN-05, <code>severity</code>, <code>entity</code>, <code>host</code>, <code>detail</code>, optional <code>status</code> and <code>critical</code>), or load the demo data.<br><span class="muted">Everything runs in your browser. Nothing is uploaded.</span></div>
+  <div id="view" hidden>
+    <div id="banner" class="banner" hidden></div>
+    <div class="kpis" id="kpis"></div>
+    <div class="grid">
+      <div class="card"><h2>Alerts by scenario</h2><div id="byrule"></div></div>
+      <div class="card"><h2>Regulatory reporting clock</h2><div id="clock"></div>
+        <div class="note">Deadlines as summarised from the CBUAE Operational Risk Management Regulation (in force 14 Sep 2026): 4 h for incidents affecting critical operations, 24 h summary report, 72 h for high-risk incidents. Compliance decides which applies; the SOC keeps the timeline ready.</div></div>
+    </div>
+    <div class="card" style="margin-bottom:16px"><h2>Monitoring evidence by control</h2><div id="evidence"></div>
+      <div class="note">An alert or a recent test shows that monitoring for the control is active. It does not by itself make the institution compliant.</div></div>
+    <div class="card">
+      <h2>Alerts</h2>
+      <div class="filters">
+        <select id="fgroup"><option value="">All scenarios</option></select>
+        <select id="fstatus"><option value="">Any status</option><option value="Open">Open</option><option value="Confirmed">Confirmed</option><option value="Closed - expected">Closed - expected</option><option value="Closed - false positive">Closed - false positive</option></select>
+        <input id="fq" type="search" placeholder="Search entity, host or detail">
+        <span id="count" class="muted"></span>
+      </div>
+      <table><thead><tr><th>Time (UTC)</th><th>Rule</th><th>Severity</th><th>Entity</th><th>Host</th><th>Status</th></tr></thead><tbody id="rows"></tbody></table>
+    </div>
+  </div>
+</main>
+<footer>Part of <a href="https://github.com/mourafik07/financial-sector-threat-detection">financial-sector-threat-detection</a> · Imad Mourafik</footer>
+<script>
+const RULES = {
+  "FIN-01": ["Payment-change request from new sender", "Fraud"],
+  "FIN-02": ["Finance mailbox forwarding externally", "Fraud"],
+  "FIN-03": ["Risky sign-in to payment app", "Account takeover"],
+  "FIN-04": ["Bulk download from sensitive sites", "Account takeover"],
+  "FIN-05": ["Non-operator logon to Swift zone", "Swift zone"],
+  "FIN-06": ["Swift zone host talking to the internet", "Swift zone"],
+  "FIN-07": ["Audit log cleared / policy changed", "Audit trail"],
+  "FIN-08": ["In-scope host stopped logging", "Audit trail"],
+  "FIN-09": ["Added to privileged group", "Audit trail"],
+};
+const CONTROLS = [
+  ["PCI DSS 10.2.1.1", "Log individual user access to cardholder data", ["FIN-03","FIN-04"]],
+  ["PCI DSS 10.2.1.2", "Log actions by administrative users", ["FIN-09"]],
+  ["PCI DSS 10.2.1.6", "Log stopping or pausing of audit logs", ["FIN-07"]],
+  ["PCI DSS 10.4.1.1", "Automated daily log review", Object.keys(RULES)],
+  ["PCI DSS 10.7.2", "Detect failures of critical security controls", ["FIN-08"]],
+  ["Swift CSCF 1.1", "Swift Environment Protection", ["FIN-05"]],
+  ["Swift CSCF 1.4", "Restriction of Internet Access", ["FIN-06"]],
+  ["Swift CSCF 2.9", "Transaction Business Controls", ["FIN-01"]],
+  ["Swift CSCF 5.1", "Logical Access Control", ["FIN-03","FIN-05","FIN-09"]],
+  ["Swift CSCF 6.4", "Logging and Monitoring", ["FIN-05","FIN-06","FIN-07","FIN-08","FIN-09"]],
+];
+let alerts = [], refTime = null;
+const ref = () => refTime || new Date();
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const fmt = d => d.toISOString().replace("T"," ").slice(0,16);
+const ago = ms => { const h = ms / 3600000; return h < 1 ? Math.round(h*60)+" min" : h < 48 ? h.toFixed(1)+" h" : Math.round(h/24)+" days"; };
+
+function parse(text){
+  const t = text.trim(); let items = [];
+  if (t.startsWith("[")) { try { items = JSON.parse(t); } catch {} }
+  else for (const l of t.split(/\r?\n/)) { try { items.push(JSON.parse(l)); } catch {} }
+  return items.filter(a => a && a.timestamp && a.rule).map(a => ({ t: new Date(a.timestamp), rule: String(a.rule).toUpperCase(), severity: a.severity || "Medium",
+    entity: a.entity || "", host: a.host || "", detail: a.detail || "", status: a.status || "Open", critical: !!a.critical, reported: Array.isArray(a.reported) ? a.reported : [] })).sort((a,b) => a.t - b.t);
+}
+function load(data, demo){
+  alerts = typeof data === "string" ? parse(data) : data;
+  if (!alerts.length) { alert("No alerts found in that file."); return; }
+  $("empty").hidden = true; $("view").hidden = false;
+  $("banner").hidden = !demo;
+  $("banner").innerHTML = "Showing <b>demo data</b>: 14 days of synthetic alerts for a fictional bank (lab hostnames and test accounts from the repo's watchlists), including one BEC case and one Swift-zone incident. Not real data.";
+  render();
+}
+function render(){
+  const open = alerts.filter(a => a.status === "Open" || a.status === "Confirmed");
+  $("kpis").innerHTML = [[alerts.length,"alerts"],[open.length,"open or confirmed"],[alerts.filter(a=>a.status==="Confirmed").length,"confirmed alerts"],[alerts.filter(a=>RULES[a.rule]?.[1]==="Swift zone").length,"Swift zone alerts"],[alerts.filter(a=>a.status==="Closed - false positive").length,"false positives"],[new Set(alerts.map(a=>a.rule)).size+" / 9","rules that fired"]]
+    .map(([v,l]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join("");
+
+  const groups = [...new Set(Object.values(RULES).map(r => r[1]))];
+  const max = Math.max(1, ...Object.keys(RULES).map(id => alerts.filter(a => a.rule === id).length));
+  $("byrule").innerHTML = groups.map(g => `<div class="grp">${g}</div>` + Object.entries(RULES).filter(([,r]) => r[1] === g).map(([id,r]) => {
+    const n = alerts.filter(a => a.rule === id).length;
+    return `<div class="bar"><div class="name">${id} ${esc(r[0])}</div><div class="track"><div class="fill" style="width:${n/max*100}%;${n?"":"display:none"}"></div></div><div>${n}</div></div>`; }).join("")).join("");
+
+  const crit = alerts.filter(a => a.critical);
+  $("clock").innerHTML = crit.length ? crit.map(a => {
+    const dls = [["4 h","Critical operations notice",4],["24 h","Summary report",24],["72 h","High-risk incident report",72]];
+    return `<div class="inc"><b>${a.rule}</b> ${esc(RULES[a.rule]?.[0] || "")} <span class="muted">· detected ${fmt(a.t)} UTC on ${esc(a.host || a.entity)}</span>
+      <div class="clock">${dls.map(([lbl, what, h]) => { const due = a.t.getTime() + h*3600000, left = due - ref(); const done = (a.reported || []).includes(h);
+        const cls = done ? "done" : left < 0 ? "late" : left < 2*3600000 ? "due" : "";
+        return `<div class="dl ${cls}"><b>${lbl}</b><span>${what}<br>${done ? "sent" : left < 0 ? "overdue by " + ago(-left) : "due in " + ago(left)}</span></div>`; }).join("")}</div></div>`;
+  }).join("") : `<span class="muted">No alerts marked critical.</span>`;
+
+  $("evidence").innerHTML = `<table><tr><th>Control</th><th>Requirement</th><th>Rules</th><th class="num">Alerts</th><th>Last alert</th></tr>` + CONTROLS.map(([c, desc, rules]) => {
+    const mine = alerts.filter(a => rules.includes(a.rule)); const last = mine.at(-1);
+    return `<tr><td>${c}</td><td>${esc(desc)}</td><td>${rules.length > 4 ? "All FIN rules" : rules.join(", ")}</td><td class="num">${mine.length}</td><td>${last ? ago(ref() - last.t) + " ago" : '<span class="muted">none: schedule a test</span>'}</td></tr>`; }).join("") + `</table>`;
+
+  const sel = $("fgroup"), cur = sel.value;
+  sel.innerHTML = `<option value="">All scenarios</option>` + groups.map(g => `<option${g===cur?" selected":""}>${g}</option>`).join("");
+  renderRows();
+}
+const stTag = s => `<span class="tag ${s==="Open"?"t-open":s==="Confirmed"?"t-High":s.startsWith("Closed")?"t-ok":""}">${esc(s)}</span>`;
+function renderRows(){
+  const g = $("fgroup").value, st = $("fstatus").value, q = $("fq").value.toLowerCase();
+  const list = alerts.filter(a => (!g || RULES[a.rule]?.[1] === g) && (!st || a.status === st) && (!q || (a.entity+" "+a.host+" "+a.detail).toLowerCase().includes(q))).slice().reverse();
+  $("count").textContent = `${list.length} shown`;
+  $("rows").innerHTML = list.map(a => `<tr class="ev"><td>${fmt(a.t)}</td><td>${a.rule} <span class="muted">${esc(RULES[a.rule]?.[0] || "")}</span></td><td><span class="tag t-${esc(a.severity)}">${esc(a.severity)}</span></td><td>${esc(a.entity)}</td><td>${esc(a.host)}</td><td>${stTag(a.status)}</td></tr><tr class="detail" hidden><td colspan="6">${esc(a.detail)}</td></tr>`).join("");
+}
+$("rows").addEventListener("click", e => { const tr = e.target.closest("tr.ev"); if (tr) tr.nextElementSibling.hidden = !tr.nextElementSibling.hidden; });
+["fgroup","fstatus"].forEach(id => $(id).addEventListener("change", renderRows));
+$("fq").addEventListener("input", renderRows);
+
+// ---- demo data: fictional bank, 14 days ----
+function demo(){
+  const T0 = Date.parse("2026-03-01T00:00:00Z"), H = 3600000, D = 24*H, out = [];
+  const add = (t, rule, severity, entity, host, detail, status, extra = {}) => out.push({ t: new Date(T0 + t), rule, severity, entity, host, detail, status, ...extra });
+  // background
+  add(1*D+9*H, "FIN-03", "High", "treasury.lead@contoso-lab.com", "", "Sign-in to Treasury Payments Portal from Oman (new country for this user). MFA satisfied by in-app approval. User confirmed travel.", "Closed - expected");
+  add(2*D+3*H, "FIN-08", "Medium", "", "cde-app01", "No heartbeat for 47 minutes. Cause: agent update reboot during change window CHG-2214.", "Closed - expected");
+  add(3*D+11*H, "FIN-05", "High", "it.admin2", "swift-jump01", "RDP logon (type 10) by it.admin2, not on SwiftOperators. Approved patching under CHG-2231; operator list not updated.", "Closed - false positive");
+  add(4*D+14*H, "FIN-01", "Medium", "ap.clerk@contoso-lab.com", "", "Subject: 'Updated banking details for March invoices' from billing@supp1ier-portal.example (domain first seen today). Reported by user via Report Phish; no payment made.", "Closed - expected");
+  add(5*D+10*H, "FIN-04", "Medium", "hr.analyst@contoso-lab.com", "", "142 files downloaded from /sites/customer-records in 1 h (daily average 6). Annual audit export, approved by data owner.", "Closed - expected");
+  add(6*D+16*H, "FIN-09", "High", "svc_backup", "dc01", "svc_backup added to Backup Operators by it.admin1. Linked to change CHG-2240.", "Closed - expected");
+  // BEC case (days 8-9)
+  add(8*D+7*H+12*60000, "FIN-01", "High", "ap.clerk@contoso-lab.com; cfo@contoso-lab.com", "", "Subject: 'URGENT: change of account for invoice INV-4471' from accounts@contoso-supp1ies.example (look-alike of the real supplier domain, registered 3 days ago). Delivered to 2 finance users.", "Confirmed");
+  add(8*D+7*H+40*60000, "FIN-03", "High", "ap.clerk@contoso-lab.com", "", "Sign-in to Corporate Banking Gateway from Netherlands (new country), risk level high, IP on VPN hosting range.", "Confirmed", {critical: true, reported: [4, 24, 72]});
+  add(8*D+7*H+55*60000, "FIN-02", "High", "ap.clerk@contoso-lab.com", "", "New-InboxRule 'sync' forwarding messages containing 'invoice' or 'payment' to ap.clerk.backup@protonmail.example.", "Confirmed");
+  // Swift-zone incident (day 12), still being handled
+  add(12*D+2*H+5*60000, "FIN-05", "High", "svc_reporting", "swift-ops01", "Interactive logon (type 2) by svc_reporting, a service account that should never log on interactively.", "Confirmed");
+  add(12*D+2*H+18*60000, "FIN-06", "High", "", "swift-ops01", "powershell.exe connected to 203.0.113.44:443 (public). 14 connections in 10 min. No approved destination.", "Confirmed", {critical: true, reported: [4]});
+  add(12*D+2*H+31*60000, "FIN-07", "High", "svc_reporting", "swift-ops01", "Security log cleared (Event 1102) by svc_reporting.", "Open");
+  add(12*D+2*H+33*60000, "FIN-08", "Medium", "", "swift-ops01", "No heartbeat for 30 minutes after the log clear. Host may have been isolated or the agent stopped.", "Open");
+  refTime = new Date(T0 + 12*D + 20*H);
+  return out.sort((a,b) => a.t - b.t);
+}
+$("file").addEventListener("change", e => { const f = e.target.files[0]; if (f) { refTime = null; f.text().then(t => load(t, false)); } });
+$("demo").addEventListener("click", () => load(demo(), true));
+if (new URLSearchParams(location.search).has("demo")) load(demo(), true);
+</script>
+</body>
+</html>
