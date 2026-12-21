@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sentinel Rule Quality Dashboard | Imad Mourafik</title>
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--line:#30363d;--text:#e6edf3;--muted:#8b949e;--accent:#58a6ff;--red:#f85149;--orange:#d29922;--yellow:#e3b341;--green:#3fb950;--blue:#58a6ff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
+header{padding:20px 24px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+h1{font-size:18px;margin:0}
+h1 small{display:block;color:var(--muted);font-weight:400;font-size:13px}
+.actions{display:flex;gap:8px;flex-wrap:wrap}
+button,label.btn{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 12px;font:inherit;cursor:pointer}
+button:hover,label.btn:hover{border-color:var(--accent)}
+main{padding:20px 24px;max-width:1200px;margin:0 auto}
+.notice{border:1px dashed var(--line);border-radius:8px;padding:28px;text-align:center;color:var(--muted)}
+.banner{background:#1f2a37;border:1px solid #2f4a6b;border-radius:6px;padding:8px 12px;margin-bottom:16px;color:#c9d7e8;font-size:13px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px}
+.kpi b{display:block;font-size:24px}
+.kpi span{color:var(--muted);font-size:12px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px;min-width:0}
+.card h2{font-size:14px;margin:0 0 10px}
+svg text{fill:var(--muted);font-size:10px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:500}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+.sev{display:inline-block;border-radius:10px;padding:0 8px;font-size:11px;border:1px solid}
+.s-High{color:var(--red);border-color:var(--red)}
+.s-Medium{color:var(--orange);border-color:var(--orange)}
+.s-Low{color:var(--yellow);border-color:var(--yellow)}
+.s-Informational{color:var(--muted);border-color:var(--line)}
+.verdict{font-size:12px}
+.v-tune{color:var(--orange)}
+.v-ok{color:var(--green)}
+.v-low{color:var(--muted)}
+.fpbar{display:inline-block;height:8px;border-radius:4px;background:var(--orange);vertical-align:middle;margin-left:6px}
+.legend span{display:inline-flex;align-items:center;gap:4px;margin-right:12px;font-size:12px;color:var(--muted)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px}
+.muted{color:var(--muted)}
+.note{font-size:12px;color:var(--muted);margin-top:8px}
+footer{color:var(--muted);font-size:12px;padding:16px 24px;text-align:center}
+a{color:var(--accent)}
+@media(max-width:800px){.grid{grid-template-columns:1fr}table{display:block;overflow-x:auto}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Sentinel Rule Quality Dashboard<small>Incidents from the analytics rules: volume, severity, time to close, and which rules need tuning</small></h1>
+  <div class="actions">
+    <label class="btn">Open incidents export<input id="file" type="file" accept=".csv,.json,.jsonl,.txt" hidden></label>
+    <button id="demo">Load demo data</button>
+  </div>
+</header>
+<main>
+  <div id="empty" class="notice">Open a CSV or JSON export of <code>SecurityIncident</code> (columns: Title, Severity, Status, Classification, CreatedTime, ClosedTime), or load the demo data.<br><span class="muted">Everything runs in your browser. Nothing is uploaded. The KQL to export is in the note at the bottom.</span></div>
+  <div id="view" hidden>
+    <div id="banner" class="banner" hidden></div>
+    <div class="kpis" id="kpis"></div>
+    <div class="grid">
+      <div class="card"><h2>Incidents per day by severity</h2><div id="daily"></div></div>
+      <div class="card"><h2>How closed incidents were classified</h2><div id="class"></div></div>
+    </div>
+    <div class="card" style="margin-bottom:16px"><h2>Rule quality</h2><div id="quality"></div>
+      <div class="note">Verdict: <b class="v-tune">tune</b> when 30%+ of closed incidents were false positives; <b class="v-low">low volume</b> under 3 closed incidents (too few to judge). Median time to close is from creation to closure.</div></div>
+    <div class="card"><h2>Open incidents</h2><div id="open"></div></div>
+    <div class="note">Export query: <code>SecurityIncident | summarize arg_max(TimeGenerated, *) by IncidentNumber | project IncidentNumber, Title, Severity, Status, Classification, CreatedTime, ClosedTime, Owner = tostring(Owner.assignedTo)</code>, then Export to CSV.</div>
+  </div>
+</main>
+<footer>Part of <a href="https://github.com/mourafik07/sentinel-kql-security-operations">sentinel-kql-security-operations</a> · Imad Mourafik</footer>
+<script>
+const SEVS = ["High","Medium","Low","Informational"];
+const SEVCOL = {High:"#f85149",Medium:"#d29922",Low:"#e3b341",Informational:"#6e7681"};
+const CLASSCOL = {TruePositive:"#f85149",BenignPositive:"#58a6ff",FalsePositive:"#d29922",Undetermined:"#6e7681"};
+let inc = [];
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const day = d => d.toISOString().slice(0,10);
+
+function csvRows(text){
+  const rows = []; let row = [], cell = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"' && text[i+1] === '"') { cell += '"'; i++; } else if (c === '"') q = false; else cell += c; }
+    else if (c === '"') q = true; else if (c === ",") { row.push(cell); cell = ""; }
+    else if (c === "\n" || c === "\r") { if (c === "\r" && text[i+1] === "\n") i++; row.push(cell); rows.push(row); row = []; cell = ""; }
+    else cell += c;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  const head = rows.shift().map(h => h.trim().replace(/^.*\]\s*/, ""));
+  return rows.filter(r => r.length > 1).map(r => Object.fromEntries(head.map((h,i) => [h, r[i]])));
+}
+function normalise(o){
+  const g = k => o[k] ?? o[k.charAt(0).toLowerCase() + k.slice(1)] ?? o.properties?.[k.charAt(0).toLowerCase() + k.slice(1)];
+  const created = new Date(g("CreatedTime") || g("CreatedTimeUtc") || g("TimeGenerated"));
+  if (isNaN(created)) return null;
+  const closedRaw = g("ClosedTime") || g("ClosedTimeUtc");
+  const closed = closedRaw ? new Date(closedRaw) : null;
+  return { title: g("Title") || "(no title)", severity: g("Severity") || "Informational", status: g("Status") || "New",
+           cls: (g("Classification") || "").replace(/\s/g, "") || null, created, closed: closed && !isNaN(closed) ? closed : null,
+           owner: g("Owner") || "", number: g("IncidentNumber") || "" };
+}
+function parse(text){
+  const t = text.trim(); let items = [];
+  if (t.startsWith("[")) { try { items = JSON.parse(t); } catch {} }
+  else if (t.startsWith("{")) { for (const l of t.split(/\r?\n/)) { try { items.push(JSON.parse(l)); } catch {} } }
+  else items = csvRows(t);
+  if (items.value) items = items.value;
+  return items.map(normalise).filter(Boolean).sort((a,b) => a.created - b.created);
+}
+function load(data, demo){
+  inc = typeof data === "string" ? parse(data) : data;
+  if (!inc.length) { alert("No incidents found in that file."); return; }
+  $("empty").hidden = true; $("view").hidden = false;
+  $("banner").hidden = !demo;
+  $("banner").innerHTML = "Showing <b>demo data</b>: 30 days of synthetic incidents from the six analytics rules in this repo, with true, benign and false positives mixed in at realistic rates. Not a real tenant.";
+  render();
+}
+const median = arr => { if (!arr.length) return null; const s = arr.slice().sort((a,b)=>a-b), m = Math.floor(s.length/2); return s.length % 2 ? s[m] : (s[m-1]+s[m])/2; };
+const hrs = h => h == null ? "-" : h < 1 ? Math.round(h*60) + " min" : h.toFixed(1) + " h";
+
+function render(){
+  const closed = inc.filter(i => i.status === "Closed");
+  const open = inc.filter(i => i.status !== "Closed");
+  const ttc = closed.filter(i => i.closed).map(i => (i.closed - i.created) / 3600000);
+  const fp = closed.filter(i => i.cls === "FalsePositive").length;
+  $("kpis").innerHTML = [[inc.length,"incidents"],[open.length,"open now"],[inc.filter(i=>i.severity==="High").length,"high severity"],[hrs(median(ttc)),"median time to close"],[closed.length ? Math.round(fp/closed.length*100)+"%" : "-","false-positive rate"],[new Set(inc.map(i=>i.title)).size,"rules that fired"]]
+    .map(([v,l]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join("");
+  drawDaily(); drawClass(closed); drawQuality(); drawOpen(open);
+}
+function drawDaily(){
+  const start = new Date(day(inc[0].created)), end = new Date(day(inc.at(-1).created));
+  const days = []; for (let d = new Date(start); d <= end; d = new Date(d.getTime() + 86400000)) days.push(day(d));
+  const counts = days.map(d => SEVS.map(s => inc.filter(i => day(i.created) === d && i.severity === s).length));
+  const W = 520, H = 160, pad = 22, max = Math.max(1, ...counts.map(c => c.reduce((a,b)=>a+b,0))), bw = (W - pad) / days.length;
+  let bars = "";
+  counts.forEach((c, i) => { let y = H - 18; SEVS.forEach((s, k) => { const h = c[k]/max*(H-30); y -= h; if (h) bars += `<rect x="${pad+i*bw+1}" y="${y}" width="${Math.max(1,bw-2)}" height="${h}" fill="${SEVCOL[s]}"><title>${days[i]}: ${c[k]} ${s}</title></rect>`; }); });
+  $("daily").innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Incidents per day">${bars}<line x1="${pad}" x2="${W}" y1="${H-18}" y2="${H-18}" stroke="#30363d"/><text x="${pad}" y="${H-4}">${days[0]}</text><text x="${W}" y="${H-4}" text-anchor="end">${days.at(-1)}</text><text x="0" y="12">${max}</text></svg>
+    <div class="legend">${SEVS.map(s => `<span><i style="background:${SEVCOL[s]}"></i>${s}</span>`).join("")}</div>`;
+}
+function drawClass(closed){
+  const keys = ["TruePositive","BenignPositive","FalsePositive","Undetermined"];
+  const n = keys.map(k => closed.filter(i => (i.cls || "Undetermined") === k).length), tot = Math.max(1, n.reduce((a,b)=>a+b,0));
+  let x = 0, segs = "";
+  keys.forEach((k, i) => { const w = n[i]/tot*500; if (w) segs += `<rect x="${x}" y="10" width="${w}" height="26" fill="${CLASSCOL[k]}"><title>${k}: ${n[i]}</title></rect>`; x += w; });
+  $("class").innerHTML = `<svg viewBox="0 0 500 46" width="100%" role="img" aria-label="Classification of closed incidents">${segs}</svg>
+    <table>${keys.map((k,i) => `<tr><td><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${CLASSCOL[k]};margin-right:6px"></span>${k.replace(/([a-z])([A-Z])/g,"$1 $2")}</td><td class="num">${n[i]}</td><td class="num">${Math.round(n[i]/tot*100)}%</td></tr>`).join("")}</table>
+    <div class="note">Benign positive = the rule worked but the activity was expected (e.g. an approved test). That is not a false positive.</div>`;
+}
+function drawQuality(){
+  const rules = [...new Set(inc.map(i => i.title))];
+  const rows = rules.map(r => {
+    const mine = inc.filter(i => i.title === r), cl = mine.filter(i => i.status === "Closed");
+    const c = k => cl.filter(i => i.cls === k).length;
+    const fpr = cl.length ? c("FalsePositive") / cl.length : 0;
+    const med = median(cl.filter(i => i.closed).map(i => (i.closed - i.created) / 3600000));
+    const verdict = cl.length < 3 ? '<span class="verdict v-low">low volume</span>' : fpr >= 0.3 ? '<span class="verdict v-tune">tune</span>' : '<span class="verdict v-ok">healthy</span>';
+    return {r, n: mine.length, tp: c("TruePositive"), bp: c("BenignPositive"), fp: c("FalsePositive"), fpr, med, verdict, open: mine.length - cl.length};
+  }).sort((a,b) => b.fpr - a.fpr || b.n - a.n);
+  $("quality").innerHTML = `<table><tr><th>Analytics rule</th><th class="num">Incidents</th><th class="num">Open</th><th class="num">True pos.</th><th class="num">Benign</th><th class="num">False pos.</th><th>FP rate</th><th class="num">Median close</th><th>Verdict</th></tr>` +
+    rows.map(x => `<tr><td>${esc(x.r)}</td><td class="num">${x.n}</td><td class="num">${x.open}</td><td class="num">${x.tp}</td><td class="num">${x.bp}</td><td class="num">${x.fp}</td><td>${Math.round(x.fpr*100)}%<span class="fpbar" style="width:${Math.round(x.fpr*60)}px"></span></td><td class="num">${hrs(x.med)}</td><td>${x.verdict}</td></tr>`).join("") + `</table>`;
+}
+function drawOpen(open){
+  $("open").innerHTML = open.length ? `<table><tr><th>#</th><th>Created (UTC)</th><th>Rule</th><th>Severity</th><th>Status</th><th>Owner</th><th class="num">Age</th></tr>` +
+    open.slice().sort((a,b) => SEVS.indexOf(a.severity) - SEVS.indexOf(b.severity) || a.created - b.created).map(i => `<tr><td>${esc(i.number)}</td><td>${i.created.toISOString().replace("T"," ").slice(0,16)}</td><td>${esc(i.title)}</td><td><span class="sev s-${esc(i.severity)}">${esc(i.severity)}</span></td><td>${esc(i.status)}</td><td>${esc(i.owner) || '<span class="muted">unassigned</span>'}</td><td class="num">${hrs((ref() - i.created)/3600000)}</td></tr>`).join("") + `</table>` : `<span class="muted">No open incidents.</span>`;
+}
+let refTime = null; const ref = () => refTime || new Date();
+
+// ---- demo data: 30 days, 6 rules ----
+function demo(){
+  let seed = 23; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const pick = arr => arr[Math.floor(rnd() * arr.length)];
+  const T0 = Date.parse("2026-02-01T00:00:00Z"), out = []; let num = 1040;
+  // [title, severity, count, TP, BP, FP weights, median close hours]
+  const spec = [
+    ["Password spray against Entra ID", "Medium", 14, [0.30, 0.15, 0.55], 3.0],
+    ["Brute force followed by successful sign-in", "High", 5, [0.80, 0.20, 0.00], 1.2],
+    ["MFA fatigue (push bombing)", "High", 9, [0.35, 0.25, 0.40], 1.8],
+    ["Suspicious inbox rule created", "Medium", 7, [0.60, 0.30, 0.10], 4.5],
+    ["Encoded PowerShell with decoded content", "Medium", 11, [0.20, 0.65, 0.15], 2.5],
+    ["VIP sign-in from a country not seen in the last 14 days", "High", 2, [0.50, 0.50, 0.00], 0.8],
+  ];
+  const owners = ["imad.mourafik", "l2.analyst", "l1.nightshift", ""];
+  for (const [title, sev, count, w, medH] of spec) for (let k = 0; k < count; k++) {
+    const created = new Date(T0 + Math.floor(rnd() * 29 * 86400000));
+    const r = rnd(), cls = r < w[0] ? "TruePositive" : r < w[0] + w[1] ? "BenignPositive" : "FalsePositive";
+    const isOpen = created > new Date(T0 + 27 * 86400000) && rnd() < 0.7;
+    const dur = medH * (0.4 + rnd() * 1.4) * 3600000;
+    out.push({ title, severity: sev, status: isOpen ? pick(["New","Active"]) : "Closed", cls: isOpen ? null : cls,
+               created, closed: isOpen ? null : new Date(created.getTime() + dur), owner: isOpen ? pick(owners) : "imad.mourafik", number: "" });
+  }
+  out.sort((a,b) => a.created - b.created).forEach(i => i.number = String(num++));
+  refTime = new Date(T0 + 30 * 86400000);
+  return out;
+}
+$("file").addEventListener("change", e => { const f = e.target.files[0]; if (f) { refTime = null; f.text().then(t => load(t, false)); } });
+$("demo").addEventListener("click", () => load(demo(), true));
+if (new URLSearchParams(location.search).has("demo")) load(demo(), true);
+</script>
+</body>
+</html>
