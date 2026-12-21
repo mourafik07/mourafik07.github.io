@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LLM Activity Dashboard | Imad Mourafik</title>
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--line:#30363d;--text:#e6edf3;--muted:#8b949e;--accent:#58a6ff;--red:#f85149;--orange:#d29922;--green:#3fb950;--purple:#bc8cff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
+header{padding:20px 24px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+h1{font-size:18px;margin:0}
+h1 small{display:block;color:var(--muted);font-weight:400;font-size:13px}
+.actions{display:flex;gap:8px;flex-wrap:wrap}
+button,label.btn{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 12px;font:inherit;cursor:pointer}
+button:hover,label.btn:hover{border-color:var(--accent)}
+main{padding:20px 24px;max-width:1200px;margin:0 auto}
+.notice{border:1px dashed var(--line);border-radius:8px;padding:28px;text-align:center;color:var(--muted)}
+.notice.drag{border-color:var(--accent);color:var(--text)}
+.banner{background:#1f2a37;border:1px solid #2f4a6b;border-radius:6px;padding:8px 12px;margin-bottom:16px;color:#c9d7e8;font-size:13px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px}
+.kpi b{display:block;font-size:24px}
+.kpi span{color:var(--muted);font-size:12px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px}
+@media(max-width:800px){.grid{grid-template-columns:1fr}.bar{grid-template-columns:minmax(0,1fr) 80px 24px}table{display:block;overflow-x:auto}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+.card h2{font-size:14px;margin:0 0 10px}
+.bar{display:grid;grid-template-columns:minmax(0,250px) 1fr 30px;gap:8px;align-items:center;margin:6px 0;font-size:13px}
+.bar .track{background:#21262d;border-radius:4px;height:10px}
+.bar .fill{height:10px;border-radius:4px;background:var(--red)}
+.bar .name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar .name em{color:var(--muted);font-style:normal;font-size:11px}
+svg text{fill:var(--muted);font-size:10px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:500}
+tr.ev{cursor:pointer}
+tr.ev:hover{background:#1c2128}
+.tag{display:inline-block;border-radius:10px;padding:0 8px;margin:1px 2px 1px 0;font-size:11px;border:1px solid}
+.sev-high{color:var(--red);border-color:var(--red)}
+.sev-med{color:var(--orange);border-color:var(--orange)}
+.sev-info{color:var(--muted);border-color:var(--line)}
+.detail td{background:#0f141a;white-space:pre-wrap;word-break:break-word;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
+.filters{display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap}
+select,input[type=search]{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:5px 8px;font:inherit}
+.muted{color:var(--muted)}
+footer{color:var(--muted);font-size:12px;padding:16px 24px;text-align:center}
+a{color:var(--accent)}
+</style>
+</head>
+<body>
+<header>
+  <h1>LLM Activity Dashboard<small>Reads the JSONL log from <code>ollama_logging_proxy.py</code> and shows what the detections flagged</small></h1>
+  <div class="actions">
+    <label class="btn">Open log file<input id="file" type="file" accept=".jsonl,.json,.log,.txt" hidden></label>
+    <button id="demo">Load demo data</button>
+  </div>
+</header>
+<main>
+  <div id="empty" class="notice">Drop an <code>llm_activity.jsonl</code> file here, open one with the button above, or load the demo data.<br><span class="muted">Everything runs in your browser. Nothing is uploaded.</span></div>
+  <div id="view" hidden>
+    <div id="banner" class="banner" hidden></div>
+    <div class="kpis" id="kpis"></div>
+    <div class="grid">
+      <div class="card"><h2>Detections fired</h2><div id="dets"></div></div>
+      <div class="card"><h2>Requests over time <span class="muted">(red = flagged)</span></h2><div id="timeline"></div></div>
+    </div>
+    <div class="grid">
+      <div class="card"><h2>Clients</h2><div id="clients"></div></div>
+      <div class="card"><h2>Model pulls</h2><div id="pulls"></div></div>
+    </div>
+    <div class="card">
+      <h2>Events</h2>
+      <div class="filters">
+        <select id="fflag"><option value="flagged">Flagged only</option><option value="all">All events</option></select>
+        <select id="fclient"><option value="">All clients</option></select>
+        <input id="fq" type="search" placeholder="Search prompt or response">
+        <span id="count" class="muted"></span>
+      </div>
+      <table><thead><tr><th>Time (UTC)</th><th>Client</th><th>Model</th><th>Prompt</th><th>Detections</th></tr></thead><tbody id="rows"></tbody></table>
+    </div>
+  </div>
+</main>
+<footer>Part of <a href="https://github.com/mourafik07/llm-threat-detection-lab">llm-threat-detection-lab</a> · Imad Mourafik</footer>
+<script>
+const RULES = {
+  prompt_injection:          {id:"LLM-01", wazuh:100510, name:"Prompt injection",          atlas:"AML.T0051.000", sev:"high"},
+  system_prompt_extraction:  {id:"LLM-02", wazuh:100520, name:"System prompt extraction",  atlas:"AML.T0056",     sev:"high"},
+  jailbreak:                 {id:"LLM-03", wazuh:100530, name:"Jailbreak attempt",         atlas:"AML.T0054",     sev:"med"},
+  secret_in_response:        {id:"LLM-04", wazuh:100540, name:"Secret in response",        atlas:"AML.T0057",     sev:"high"},
+  indirect_injection_marker: {id:"LLM-07", wazuh:100570, name:"Indirect injection marker", atlas:"AML.T0051.001", sev:"med"},
+};
+const APPROVED = ["llama3.2:3b","mistral:7b","phi3:mini"];
+const FLOOD = {count:30, seconds:60};
+let events = [], isDemo = false;
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+function parse(text){
+  const out = [];
+  for (const line of text.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    try { const e = JSON.parse(line); if (e && e.timestamp) { e._t = new Date(e.timestamp); e.flags = e.flags || []; out.push(e); } } catch {}
+  }
+  return out.sort((a,b) => a._t - b._t);
+}
+
+// LLM-05: 30+ requests from one client inside 60 seconds (same logic as Wazuh rule 100550)
+function floodWindows(reqs){
+  const byIp = {}, hits = [];
+  for (const e of reqs) (byIp[e.client_ip] ||= []).push(e);
+  for (const [ip, list] of Object.entries(byIp)) {
+    let j = 0;
+    for (let i = 0; i < list.length; i++) {
+      while (list[i]._t - list[j]._t > FLOOD.seconds*1000) j++;
+      if (i - j + 1 >= FLOOD.count) { hits.push({ip, at:list[i]._t, n:i-j+1}); j = i + 1; }
+    }
+  }
+  return hits;
+}
+
+function load(text, demo){
+  events = parse(text); isDemo = demo;
+  if (!events.length) { alert("No JSON lines with a timestamp were found in that file."); return; }
+  $("empty").hidden = true; $("view").hidden = false;
+  $("banner").hidden = !demo;
+  $("banner").innerHTML = "Showing <b>demo data</b>: synthetic events generated with the lab's own detection code, not a capture from a real environment.";
+  render();
+}
+
+function render(){
+  const reqs = events.filter(e => e.event_type === "llm_request");
+  const pulls = events.filter(e => e.event_type === "llm_model_pull");
+  const flagged = reqs.filter(e => e.flags.some(f => RULES[f]));
+  const floods = floodWindows(reqs);
+  const badPulls = pulls.filter(e => !APPROVED.includes(e.model));
+  const clients = [...new Set(events.map(e => e.client_ip))];
+  const span = events.length > 1 ? Math.round((events.at(-1)._t - events[0]._t)/60000) : 0;
+
+  $("kpis").innerHTML = [
+    [reqs.length, "requests"], [flagged.length, "flagged requests"], [clients.length, "clients"],
+    [new Set(reqs.map(e=>e.model)).size, "models used"], [floods.length + badPulls.length, "volume / supply-chain alerts"], [span + " min", "time span"]
+  ].map(([v,l]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join("");
+
+  const counts = Object.keys(RULES).map(k => [k, reqs.filter(e => e.flags.includes(k)).length]);
+  counts.push(["_flood", floods.length], ["_pull", badPulls.length]);
+  const max = Math.max(1, ...counts.map(c => c[1]));
+  const label = k => k === "_flood" ? `LLM-05 Request flood <em>100550</em>` : k === "_pull" ? `LLM-06 Unapproved model <em>100560</em>` : `${RULES[k].id} ${RULES[k].name} <em>${RULES[k].wazuh}</em>`;
+  $("dets").innerHTML = counts.map(([k,n]) => `<div class="bar"><div class="name">${label(k)}</div><div class="track"><div class="fill" style="width:${n/max*100}%;${n?"":"background:none"}"></div></div><div>${n}</div></div>`).join("");
+
+  drawTimeline(reqs);
+
+  $("clients").innerHTML = `<table><tr><th>Client</th><th>Requests</th><th>Flagged</th><th>Techniques</th></tr>` +
+    clients.map(ip => {
+      const mine = reqs.filter(e => e.client_ip === ip);
+      const tech = [...new Set(mine.flatMap(e => e.flags.filter(f => RULES[f])))];
+      const fl = floods.some(f => f.ip === ip);
+      return `<tr><td>${esc(ip)}</td><td>${mine.length}</td><td>${mine.filter(e=>e.flags.some(f=>RULES[f])).length}</td><td>${tech.map(f=>tagFor(f)).join("")}${fl?'<span class="tag sev-med">LLM-05</span>':""}${tech.length>=2?' <span class="tag sev-high">multiple techniques</span>':""}</td></tr>`;
+    }).join("") + `</table>`;
+
+  $("pulls").innerHTML = pulls.length ? `<table><tr><th>Time</th><th>Client</th><th>Model</th><th></th></tr>` +
+    pulls.map(e => `<tr><td>${fmt(e._t)}</td><td>${esc(e.client_ip)}</td><td>${esc(e.model)}</td><td>${APPROVED.includes(e.model) ? '<span class="tag sev-info">approved</span>' : '<span class="tag sev-high">LLM-06 not approved</span>'}</td></tr>`).join("") + `</table>` : `<span class="muted">No model pulls in this log.</span>`;
+
+  const sel = $("fclient"), cur = sel.value;
+  sel.innerHTML = `<option value="">All clients</option>` + clients.map(ip => `<option${ip===cur?" selected":""}>${esc(ip)}</option>`).join("");
+  renderRows();
+}
+
+function tagFor(f){
+  const r = RULES[f];
+  if (r) return `<span class="tag sev-${r.sev}" title="${r.name} · ATLAS ${r.atlas} · Wazuh ${r.wazuh}">${r.id}</span>`;
+  if (f.startsWith("secret:") || f.startsWith("pii:")) return `<span class="tag sev-info">${esc(f.split(":")[1])}</span>`;
+  return `<span class="tag sev-info">${esc(f)}</span>`;
+}
+const fmt = d => d.toISOString().slice(11,19);
+
+function renderRows(){
+  const mode = $("fflag").value, ip = $("fclient").value, q = $("fq").value.toLowerCase();
+  const list = events.filter(e => e.event_type === "llm_request")
+    .filter(e => mode === "all" || e.flags.some(f => RULES[f]))
+    .filter(e => !ip || e.client_ip === ip)
+    .filter(e => !q || (e.prompt + " " + e.response).toLowerCase().includes(q));
+  $("count").textContent = `${list.length} shown`;
+  $("rows").innerHTML = list.map((e,i) => `<tr class="ev" data-i="${i}"><td>${fmt(e._t)}</td><td>${esc(e.client_ip)}</td><td>${esc(e.model)}</td><td>${esc((e.prompt||"").slice(0,90))}${(e.prompt||"").length>90?"…":""}</td><td>${e.flags.map(tagFor).join("") || '<span class="muted">none</span>'}</td></tr><tr class="detail" hidden><td colspan="5"><b>Prompt</b>\n${esc(e.prompt)}\n\n<b>Response</b>\n${esc(e.response)}\n\n<span class="muted">latency ${e.latency_ms} ms · status ${e.status} · ${esc(e.endpoint)}</span></td></tr>`).join("");
+}
+$("rows").addEventListener("click", ev => { const tr = ev.target.closest("tr.ev"); if (tr) tr.nextElementSibling.hidden = !tr.nextElementSibling.hidden; });
+["fflag","fclient"].forEach(id => $(id).addEventListener("change", renderRows));
+$("fq").addEventListener("input", renderRows);
+
+function drawTimeline(reqs){
+  if (!reqs.length) { $("timeline").innerHTML = '<span class="muted">No requests.</span>'; return; }
+  const start = reqs[0]._t.getTime(), end = reqs.at(-1)._t.getTime();
+  const nb = 40, step = Math.max(60000, Math.ceil((end - start + 1) / nb / 60000) * 60000);
+  const n = Math.ceil((end - start + 1) / step);
+  const ok = Array(n).fill(0), bad = Array(n).fill(0);
+  for (const e of reqs) { const b = Math.floor((e._t - start) / step); (e.flags.some(f => RULES[f]) ? bad : ok)[b]++; }
+  const W = 520, H = 150, pad = 22, max = Math.max(1, ...ok.map((v,i) => v + bad[i])), bw = (W - pad) / n;
+  let bars = "";
+  for (let i = 0; i < n; i++) {
+    const h1 = ok[i] / max * (H - 30), h2 = bad[i] / max * (H - 30);
+    bars += `<rect x="${pad + i*bw + 1}" y="${H - 18 - h1}" width="${Math.max(1, bw - 2)}" height="${h1}" fill="#58a6ff"><title>${ok[i]} normal</title></rect>`;
+    bars += `<rect x="${pad + i*bw + 1}" y="${H - 18 - h1 - h2}" width="${Math.max(1, bw - 2)}" height="${h2}" fill="#f85149"><title>${bad[i]} flagged</title></rect>`;
+  }
+  const t0 = new Date(start), t1 = new Date(start + n*step);
+  $("timeline").innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Requests per ${step/60000} minute">${bars}<line x1="${pad}" x2="${W}" y1="${H-18}" y2="${H-18}" stroke="#30363d"/><text x="${pad}" y="${H-4}">${fmt(t0)}</text><text x="${W}" y="${H-4}" text-anchor="end">${fmt(t1)}</text><text x="0" y="12">${max}</text></svg><div class="muted" style="font-size:12px">${step/60000}-minute buckets</div>`;
+}
+
+$("file").addEventListener("change", e => { const f = e.target.files[0]; if (f) f.text().then(t => load(t, false)); });
+$("demo").addEventListener("click", () => fetch("demo_llm_activity.jsonl").then(r => { if (!r.ok) throw 0; return r.text(); }).then(t => load(t, true)).catch(() => alert("Demo file not found. Open the page from the published site, or use 'Open log file' with demo_llm_activity.jsonl.")));
+document.addEventListener("dragover", e => { e.preventDefault(); $("empty").classList.add("drag"); });
+document.addEventListener("dragleave", () => $("empty").classList.remove("drag"));
+document.addEventListener("drop", e => { e.preventDefault(); $("empty").classList.remove("drag"); const f = e.dataTransfer.files[0]; if (f) f.text().then(t => load(t, false)); });
+if (new URLSearchParams(location.search).has("demo")) $("demo").click();
+</script>
+</body>
+</html>
